@@ -213,13 +213,19 @@ func TestTaskOutputDeliveryRetriesWithoutReexecution(t *testing.T) {
 			d.s.OutputStorage = store
 			task := d.runningTask(t, nil)
 			body := strings.Repeat("result\n", 2000)
+			execDDL := func(sql string) {
+				t.Helper()
+				if err := testutil.ExecDDL(context.Background(), d.f.Pool, sql); err != nil {
+					t.Fatalf("test DDL: %v", err)
+				}
+			}
 			if failure == "database" {
 				name := "reject_output_" + strings.ReplaceAll(util.UUIDToString(task), "-", "")
-				d.f.Exec(t, "CREATE FUNCTION "+name+"() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.issue_id='"+util.UUIDToString(d.source)+"' THEN RAISE EXCEPTION 'injected attachment failure'; END IF; RETURN NEW; END $$")
-				d.f.Exec(t, "CREATE TRIGGER "+name+" BEFORE INSERT ON attachment FOR EACH ROW EXECUTE FUNCTION "+name+"()")
+				execDDL("CREATE FUNCTION " + name + "() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.issue_id='" + util.UUIDToString(d.source) + "' THEN RAISE EXCEPTION 'injected attachment failure'; END IF; RETURN NEW; END $$")
+				execDDL("CREATE TRIGGER " + name + " BEFORE INSERT ON attachment FOR EACH ROW EXECUTE FUNCTION " + name + "()")
 				defer func() {
-					d.f.Exec(t, "DROP TRIGGER IF EXISTS "+name+" ON attachment")
-					d.f.Exec(t, "DROP FUNCTION IF EXISTS "+name+"() CASCADE")
+					execDDL("DROP TRIGGER IF EXISTS " + name + " ON attachment")
+					execDDL("DROP FUNCTION IF EXISTS " + name + "() CASCADE")
 				}()
 			}
 			if !d.complete(t, task, body) {
@@ -237,8 +243,8 @@ func TestTaskOutputDeliveryRetriesWithoutReexecution(t *testing.T) {
 			}
 			if failure == "database" {
 				name := "reject_output_" + strings.ReplaceAll(util.UUIDToString(task), "-", "")
-				d.f.Exec(t, "DROP TRIGGER "+name+" ON attachment")
-				d.f.Exec(t, "DROP FUNCTION "+name+"() CASCADE")
+				execDDL("DROP TRIGGER " + name + " ON attachment")
+				execDDL("DROP FUNCTION " + name + "() CASCADE")
 			}
 			store.fail = ""
 			// A fresh TaskService stands in for the server after a restart.
